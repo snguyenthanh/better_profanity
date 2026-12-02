@@ -42,6 +42,7 @@ class Profanity:
             "t": ("t", "7"),
         }
         self.MAX_NUMBER_COMBINATIONS = 1
+        self._max_word_len = 0
         self.ALLOWED_CHARACTERS = ALLOWED_CHARACTERS
         self._default_wordlist_filename = get_complete_path_of_file(
             "profanity_wordlist.txt"
@@ -81,7 +82,10 @@ class Profanity:
                 "Function 'add_censor_words' only accepts list, tuple or set."
             )
         for w in custom_words:
-            self.CENSOR_WORDSET.append(VaryingString(w, char_map=self.CHARS_MAPPING))
+            vs = VaryingString(w, char_map=self.CHARS_MAPPING)
+            if vs._max_len > self._max_word_len:
+                self._max_word_len = vs._max_len
+            self.CENSOR_WORDSET.append(vs)
 
     def contains_profanity(self, text):
         """Return True if  the input text has any swear words."""
@@ -110,6 +114,7 @@ class Profanity:
         # Populate the words into an internal wordset
         whitelist_words = set(whitelist_words)
         all_censor_words = []
+        max_word_len = 0
         for word in set(words):
             # All words in CENSOR_WORDSET must be in lowercase
             word = word.lower()
@@ -121,9 +126,13 @@ class Profanity:
             if num_of_non_allowed_chars > self.MAX_NUMBER_COMBINATIONS:
                 self.MAX_NUMBER_COMBINATIONS = num_of_non_allowed_chars
 
-            all_censor_words.append(VaryingString(word, char_map=self.CHARS_MAPPING))
+            vs = VaryingString(word, char_map=self.CHARS_MAPPING)
+            if vs._max_len > max_word_len:
+                max_word_len = vs._max_len
+            all_censor_words.append(vs)
 
         # The default wordlist takes ~5MB+ of memory
+        self._max_word_len = max_word_len
         self.CENSOR_WORDSET = all_censor_words
 
     def _count_non_allowed_characters(self, word):
@@ -135,14 +144,25 @@ class Profanity:
 
     def _update_next_words_indices(self, text, words_indices, start_idx):
         """Return a list of next words_indices after the input index."""
+        max_extra = max(0, self._max_word_len - self.MAX_NUMBER_COMBINATIONS)
+        if words_indices:
+            del words_indices[:2]
         if not words_indices:
             words_indices = self._get_next_words(
-                text, start_idx, self.MAX_NUMBER_COMBINATIONS
+                text, start_idx, self.MAX_NUMBER_COMBINATIONS, max_extra
             )
-        else:
-            del words_indices[:2]
-            if words_indices and words_indices[-1][0] != "":
-                words_indices += self._get_next_words(text, words_indices[-1][1], 1)
+        elif words_indices[-1][0] != "":
+            if len(words_indices) < 2 * self.MAX_NUMBER_COMBINATIONS:
+                words_indices += self._get_next_words(
+                    text, words_indices[-1][1], 1, max_extra
+                )
+            elif (
+                len(words_indices[-2][0]) == 1
+                and len(words_indices) // 2 < self._max_word_len
+            ):
+                words_indices += self._get_next_words(
+                    text, words_indices[-1][1], 1, 0
+                )
         return words_indices
 
     def _hide_swear_words(self, text, censor_char):
@@ -154,7 +174,7 @@ class Profanity:
         start_idx_of_next_word = self._get_start_index_of_next_word(text, 0)
 
         # If there are no words in the text, return the raw text without parsing
-        if start_idx_of_next_word >= len(text) - 1:
+        if start_idx_of_next_word >= len(text):
             return text
 
         # Left strip the text, to avoid inaccurate parsing
@@ -198,7 +218,7 @@ class Profanity:
             cur_word = ""
 
         # Final check
-        if cur_word != "" and skip_index < len(text) - 1:
+        if cur_word != "" and skip_index < len(text):
             if cur_word.lower() in self.CENSOR_WORDSET:
                 cur_word = get_replacement_for_swear_word(censor_char)
             censored_text += cur_word
@@ -218,16 +238,17 @@ class Profanity:
     def _get_next_word_and_end_index(self, text, start_idx):
         """Return the next word in the given text, and the index of its last character."""
         next_word = ""
-        index = start_idx
         for index in iter(range(start_idx, len(text))):
             char = text[index]
             if char in self.ALLOWED_CHARACTERS:
                 next_word += char
                 continue
-            break
-        return next_word, index
+            return next_word, index
+        return next_word, len(text)
 
-    def _get_next_words(self, text, start_idx, num_of_next_words=1):
+    def _get_next_words(
+        self, text, start_idx, num_of_next_words=1, max_single_char_words=0
+    ):
         """
         Return a list of pairs of next words and next words included with separators,
         combined with their end indices.
@@ -238,7 +259,7 @@ class Profanity:
         start_idx_of_next_word = self._get_start_index_of_next_word(text, start_idx)
 
         # Return an empty string if there are no other words
-        if start_idx_of_next_word >= len(text) - 1:
+        if start_idx_of_next_word >= len(text):
             return [("", start_idx_of_next_word), ("", start_idx_of_next_word)]
 
         # Combine the  words into a list
@@ -251,6 +272,22 @@ class Profanity:
             ("%s%s" % (text[start_idx:start_idx_of_next_word], next_word), end_index),
         ]
         if num_of_next_words > 1:
-            words.extend(self._get_next_words(text, end_index, num_of_next_words - 1))
+            words.extend(
+                self._get_next_words(
+                    text,
+                    end_index,
+                    num_of_next_words - 1,
+                    max_single_char_words,
+                )
+            )
+        elif len(next_word) == 1 and max_single_char_words > 0:
+            words.extend(
+                self._get_next_words(
+                    text,
+                    end_index,
+                    1,
+                    max_single_char_words - 1,
+                )
+            )
 
         return words

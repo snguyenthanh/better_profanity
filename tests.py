@@ -138,6 +138,29 @@ class ProfanityTest(unittest.TestCase):
                     self.assertEqual(profanity.censor(word)[:4], "****")
                     self.assertTrue(profanity.contains_profanity(word))
 
+    def test_spaced_swear_words(self):
+        self.assertTrue(profanity.contains_profanity("s h i t"))
+        self.assertEqual(profanity.censor("s h i t"), "****")
+        self.assertTrue(profanity.contains_profanity("f u c k"))
+        self.assertEqual(profanity.censor("f u c k"), "****")
+        self.assertTrue(profanity.contains_profanity("b i t c h"))
+        self.assertEqual(profanity.censor("b i t c h"), "****")
+        self.assertEqual(profanity.censor("hello b i t c h!"), "hello ****!")
+        self.assertEqual(profanity.censor("d a m n h e l l"), "**** ****")
+        self.assertEqual(
+            profanity.censor("a " * 25 + "b i t c h"), "a " * 25 + "****"
+        )
+
+        custom_single = Profanity(["shit"])
+        self.assertTrue(custom_single.contains_profanity("s h i t"))
+        self.assertEqual(custom_single.censor("s h i t"), "****")
+        self.assertEqual(custom_single.censor("i a m s h i t"), "i a m ****")
+        self.assertEqual(custom_single.censor("a ok s h i t"), "a ok ****")
+
+        one_char = Profanity(["a"])
+        self.assertTrue(one_char.contains_profanity("a"))
+        self.assertEqual(one_char.censor("a"), "****")
+
 
 class ProfanityUnicodeTestRussian(unittest.TestCase):
     def setUp(self):
