@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 
+import os
+import time
 import unittest
 
 import better_profanity
 from better_profanity import profanity, Profanity
-import os
 
 
 class ProfanityTest(unittest.TestCase):
@@ -257,6 +258,54 @@ class ProfanityLargeCorpusTest(unittest.TestCase):
         censored_text = "**** **** **** **** **** **** **** ****, **** **** **** **** **** **** **** ****. **** **** **** **** **** ****. **** **** **** **** **** ****. **** **** **** ****. **** **** **** ****, **** **** **** **** ****, **** **** **** **** ****. **** **** **** **** **** **** ****, **** **** **** ****."
         self.assertEqual(profanity.censor(bad_text), censored_text)
         self.assertTrue(profanity.contains_profanity(bad_text))
+
+    def test_large_corpus_performance(self):
+        paragraph = (
+            "Veniam sed do pariatur irure deserunt. Et fugiat sint reprehenderit "
+            "eiusmod magna. Deserunt occaecat officia eu quis. Velit laborum enim "
+            "nulla laborum tempor ad. Amet culpa veniam nisi reprehenderit officia, "
+            "elit ullamco exercitation do, incididunt qui voluptate quis incididunt. "
+            "Tempor culpa ea amet ipsum, dolore quis proident pariatur. Laboris "
+            "reprehenderit ad eiusmod proident irure dolor, fugiat qui aute aute et "
+            "dolor aliqua. Ullamco fugiat deserunt aliqua consequat sit proident "
+            "consectetur, qui nulla excepteur sit. Occaecat dolor sed occaecat "
+            "cupidatat labore quis incididunt. Sit ex aute fugiat cupidatat "
+            "reprehenderit."
+        )
+        large_text = "\n".join([paragraph] * 50)
+        start = time.perf_counter()
+        censored = profanity.censor(large_text)
+        elapsed = time.perf_counter() - start
+        self.assertEqual(censored, large_text)
+        self.assertLess(elapsed, 0.5)
+
+    def test_censor_wordset_edge_cases(self):
+        self.assertIsInstance(profanity.CENSOR_WORDSET, list)
+        self.assertIn("f*ck", profanity.CENSOR_WORDSET)
+        self.assertNotIn("hello", profanity.CENSOR_WORDSET)
+        self.assertIn("l3itch", profanity.CENSOR_WORDSET)
+        self.assertNotIn("leitch", profanity.CENSOR_WORDSET)
+
+        custom = Profanity(["badword"])
+        custom.add_censor_words(["newbad"])
+        self.assertEqual(custom.censor("b@dw0rd n3wb@d"), "**** ****")
+        custom.CENSOR_WORDSET.pop()
+        self.assertEqual(custom.censor("b@dw0rd n3wb@d"), "**** n3wb@d")
+
+        no_self_map = Profanity(["cat"])
+        no_self_map.CHARS_MAPPING = {"a": ("@",)}
+        no_self_map.load_censor_words(["cat"])
+        self.assertEqual(no_self_map.censor("c@t cat"), "**** cat")
+
+        multi_char_map = Profanity(["cat"])
+        multi_char_map.CHARS_MAPPING = {"a": ("a", "@@")}
+        multi_char_map.load_censor_words(["cat"])
+        self.assertEqual(multi_char_map.censor("c@@t cat"), "**** ****")
+
+        in_place_map = Profanity(["cat"])
+        in_place_map.CHARS_MAPPING["x"] = ("x", "9")
+        in_place_map.add_censor_words(["fox"])
+        self.assertEqual(in_place_map.censor("c@t fo9"), "**** ****")
 
 
 if __name__ == "__main__":

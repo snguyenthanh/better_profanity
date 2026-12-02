@@ -9,7 +9,7 @@ from .utils import (
     get_replacement_for_swear_word,
     read_wordlist,
 )
-from .varying_string import VaryingString
+from .varying_string import CensorWordset, VaryingString
 
 
 class Profanity:
@@ -124,7 +124,9 @@ class Profanity:
             all_censor_words.append(VaryingString(word, char_map=self.CHARS_MAPPING))
 
         # The default wordlist takes ~5MB+ of memory
-        self.CENSOR_WORDSET = all_censor_words
+        self.CENSOR_WORDSET = CensorWordset(
+            all_censor_words, char_map=self.CHARS_MAPPING
+        )
 
     def _count_non_allowed_characters(self, word):
         count = 0
@@ -189,9 +191,7 @@ class Profanity:
                 skip_index = end_index
                 char = ""
                 next_words_indices = []
-
-            # If the current a swear word
-            if cur_word.lower() in self.CENSOR_WORDSET:
+            elif cur_word.lower() in self.CENSOR_WORDSET:
                 cur_word = get_replacement_for_swear_word(censor_char)
 
             censored_text += cur_word + char
